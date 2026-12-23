@@ -93,6 +93,7 @@ export class Reader {
     this.book = book; this.look = look; this.counts = counts;
     let c = 0; this.before = counts.map((n) => (c += n) - n); this.total = Math.max(1, c);
     this.pageCount = Math.max(1, Math.ceil(c / PAGE));
+    this.want = pos?.page <= this.pageCount ? pos.page : 0; // o número não muda por reabrir ou mudar a letra
     await this.to(pos?.at ?? 0, (v) => v.pageOf(pos?.off ?? 0));
   }
   // os pedidos fazem-se um de cada vez, para toques rápidos não se atropelarem
@@ -114,12 +115,13 @@ export class Reader {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => { for (const j of [c.i + 1, c.i - 1]) if (this.book && this.cur === c && j >= 0 && j < this.book.spine.length) this.view(j); }, 250);
     this.off = c.offsetAt(c.page);
-    this.on({ at: c.i, off: this.off, page: this.number(), pct: this.percent(), end: this.isEnd() });
+    this.on({ at: c.i, off: this.off, page: this.num = this.number(), pct: this.percent(), end: this.isEnd() });
   }
   isEnd() { return this.cur.i === this.book.spine.length - 1 && this.cur.page === this.cur.pages - 1; }
   number() {
+    const w = this.want; this.want = 0;
     if (this.isEnd()) return this.pageCount;
-    if (this.want) { const w = this.want; this.want = 0; return w; }
+    if (w) return w;
     return Math.min(this.pageCount, Math.floor((this.before[this.cur.i] + this.off) / PAGE) + 1);
   }
   percent() { return this.isEnd() ? 100 : Math.min(99, Math.floor((this.before[this.cur.i] + this.off) / this.total * 100)); }
@@ -132,7 +134,7 @@ export class Reader {
       const c = this.cur, off = this.off, b = this.book;
       for (const k of Object.keys(this.near)) if (+k !== c.i) { const p = this.near[k]; delete this.near[k]; p.then((v) => v.el.remove()); }
       c.move(0); c.layout(look); await c.doc.fonts.ready; if (this.book !== b) return; c.layout(look);
-      c.show(c.pageOf(off)); this.settle(); this.off = off;
+      c.show(c.pageOf(off)); this.want = this.num; this.settle(); this.off = off;
     });
   }
   neighbour(dir) { const c = this.cur, p = c.page + dir; if (p >= 0 && p < c.pages) return c; const j = c.i + dir; return j >= 0 && j < this.book.spine.length ? j : null; }

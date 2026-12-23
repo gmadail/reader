@@ -3,6 +3,7 @@ import { openZip, makeZip } from './zip.js';
 import { allBooks, getFile, saveBook, addBook, removeBook, prefs } from './store.js';
 import { Reader, THEMES, FONTS, PAGE } from './reader.js';
 
+const native = window.Android; // só existe dentro da app Android
 const $ = (s) => document.querySelector(s);
 const el = (tag, p = {}, ...kids) => { const { on, ...a } = p, n = document.createElement(tag); for (const k in a) if (a[k] != null && a[k] !== false) k in n && k !== 'list' ? (n[k] = a[k]) : n.setAttribute(k, a[k]); if (on) n.onclick = on; n.append(...kids.filter((k) => k != null)); return n; };
 const ICON = {
@@ -92,18 +93,19 @@ async function idOf(file) {
   return [...new Uint8Array(h)].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 async function importFiles(files) {
-  let ok = 0; const bad = [];
+  let ok = 0, last = null; const bad = [];
   navigator.storage?.persist?.();
   for (const f of files) {
     try {
       toast(`A juntar ${f.name}`, 0);
-      const id = await idOf(f); if (books.some((b) => b.id === id)) { ok++; continue; }
+      const id = await idOf(f); const have = books.find((b) => b.id === id); if (have) { last = have; ok++; continue; }
       const e = await openEpub(f), counts = await e.counts((p) => toast(`A juntar ${f.name}, ${Math.round(p * 100)}%`, 0));
       const b = { id, title: e.title || f.name.replace(/\.epub$/i, ''), author: e.author, cover: await smallCover(await e.cover().catch(() => null)), counts, toc: await e.toc().catch(() => []), added: Date.now(), opened: 0, pct: 0, pos: null };
-      e.close(); await addBook(b, f); books.push(b); ok++;
+      e.close(); await addBook(b, f); books.push(b); last = b; ok++;
     } catch (err) { console.warn(err); bad.push(`${f.name} ${err?.name === 'QuotaExceededError' ? 'não cabe no espaço livre' : why[err?.message] || 'não abriu'}`); }
   }
   render(); toast(bad.length ? bad.join('. ') + '.' : ok === 1 ? 'Livro junto.' : `${ok} livros juntos.`, bad.length ? 7000 : 2500);
+  return ok === 1 && !bad.length ? last : null;
 }
 
 /* Painéis. Cada painel conta como um passo, para o "voltar" do aparelho o fechar primeiro */
@@ -126,7 +128,14 @@ async function backup() {
     const entries = [], b64 = (b) => b && new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(new Blob([b])); });
     entries.push(['library.json', new Blob([JSON.stringify(await Promise.all(books.map(async (b) => ({ ...b, cover: await b64(b.cover) }))))])]);
     for (const b of books) entries.push([`books/${b.id}.epub`, await getFile(b.id)]);
-    const u = URL.createObjectURL(await makeZip(entries)), a = el('a', { href: u, download: `books-${new Date().toISOString().slice(0, 10)}.zip` });
+    const zip = await makeZip(entries), name = `books-${new Date().toISOString().slice(0, 10)}.zip`;
+    if (native) {
+      let good = native.saveBegin(name);
+      for (let i = 0; good && i < zip.size; i += 1572864) good = native.saveChunk(await b64(zip.slice(i, i + 1572864)));
+      if (!native.saveEnd(good)) throw new Error('save');
+      return toast('Cópia guardada na pasta Download.');
+    }
+    const u = URL.createObjectURL(zip), a = el('a', { href: u, download: name });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast('Cópia pronta.');
   } catch (e) { console.warn(e); toast('A cópia não ficou feita. Tenta outra vez.'); }
 }
@@ -149,7 +158,7 @@ let state = null, saveT, lock;
 const reader = new Reader($('#pages'), (s) => {
   state = s; $('#rPage').textContent = `${s.page} de ${reader.pageCount}`;
   const c = chapterAt(s.at, s.off); $('#rTitle span').textContent = c?.label || current.title;
-  Object.assign(current, { pos: { at: s.at, off: s.off }, pct: s.pct, opened: Date.now() });
+  Object.assign(current, { pos: { at: s.at, off: s.off, page: s.page }, pct: s.pct, opened: Date.now() });
   clearTimeout(saveT); saveT = setTimeout(() => current && saveBook(current), 400);
 });
 const chapterAt = (at) => current.toc.filter((c) => c.at <= at && (c.at < at || !c.id || c.depth === 0)).at(-1);
@@ -161,15 +170,15 @@ async function openBook(b) {
     paint(); $('#rTitle span').textContent = b.title; $('#rPage').textContent = ''; $('#reader').hidden = false; $('#library').inert = true;
     history[history.state?.sheet ? 'replaceState' : 'pushState']({ reading: 1 }, '');
     epub = await openEpub(await getFile(b.id)); if (current !== b) return epub.close();
-    await reader.open(epub, b.counts, lookNow(), b.pos); awake();
+    native?.reading(true); await reader.open(epub, b.counts, lookNow(), b.pos); awake();
   } catch (e) { console.warn(e); toast('Este livro não abriu.'); if (current) exitBook(); }
 }
 function leave() {
   if (!current) return; clearTimeout(saveT); if (state) saveBook(current);
   $('#reader').hidden = true; $('#library').inert = false; $('#rReturn').hidden = true; back = 0;
-  reader.close(); current = state = epub = null; lock?.release?.(); lock = null; render();
+  reader.close(); current = state = epub = null; lock?.release?.(); lock = null; native?.reading(false); render();
 }
-function jumpFrom(fn) { const from = state.page; closeSheet(); fn().then(() => { if (!state || state.page === from) return; back = from; $('#rReturn').textContent = `Voltar à página ${from}`; $('#rReturn').hidden = false; }); }
+function jumpFrom(fn) { const from = state.page; closeSheet(); document.activeElement?.blur(); fn().then(() => { if (!state || state.page === from) return; back = from; $('#rReturn').textContent = `Voltar à página ${from}`; $('#rReturn').hidden = false; }); }
 function settings() {
   $('#reader').classList.add('chrome');
   const change = (p) => { look = { ...look, ...p }; prefs.set(p); paint(); draw(); reader.relook(lookNow()); };
@@ -223,6 +232,8 @@ addEventListener('keydown', (e) => {
   if (!current || !$('#sheet').hidden) return;
   if (['ArrowRight', 'PageDown', ' '].includes(e.key) && e.target.tagName !== 'BUTTON' || e.key === 'ArrowRight') { e.preventDefault(); next(1); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); next(-1); }
 });
+// o teclado não pode tapar o painel
+visualViewport?.addEventListener('resize', () => { const v = visualViewport; document.documentElement.style.setProperty('--kb', (v.scale > 1.01 ? 0 : Math.max(0, Math.round(innerHeight - v.height))) + 'px'); });
 let sizeT, wide = innerWidth;
 addEventListener('resize', () => { clearTimeout(sizeT); sizeT = setTimeout(() => { if (state && (innerWidth !== wide || !(document.activeElement instanceof HTMLInputElement))) reader.relook(lookNow()); wide = innerWidth; }, 200); });
 dark.addEventListener('change', () => { if (current && look.theme === 'auto') { paint(); reader.relook(lookNow()); } });
@@ -248,4 +259,17 @@ addEventListener('drop', (e) => { e.preventDefault(); if (!current && e.dataTran
 
 if (history.state) history.replaceState(null, '');
 books = await allBooks(); render();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (native) {
+  document.documentElement.classList.add('native');
+  window.nativeInsets = () => { const [t, b] = native.insets().split(','), s = document.documentElement.style; s.setProperty('--st', t + 'px'); s.setProperty('--sb', b + 'px'); };
+  nativeInsets();
+  // livros abertos a partir de outra app (Ficheiros, email...): juntam-se e, se for só um, abre logo
+  window.takeFiles = async () => {
+    const list = JSON.parse(native.take()); if (!list.length) return;
+    if (current) { exitBook(); for (let i = 0; current && i < 40; i++) await new Promise((r) => setTimeout(r, 25)); }
+    const files = [];
+    for (const f of list) { const r = await fetch('/_in/' + f.i).catch(() => null); if (r?.ok) files.push(new File([await r.blob()], f.name)); else toast(`${f.name} não abriu.`); }
+    const b = files.length && await importFiles(files); if (b) openBook(b);
+  };
+  takeFiles();
+} else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,5 +1,5 @@
 // Em cada alteração, subir a versão, senão os aparelhos ficam com a antiga.
-const CACHE = 'reader-v4';
+const CACHE = 'reader-v6';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   ...['main', 'reader', 'epub', 'zip', 'store'].map((f) => `js/${f}.js`),
   ...['geist', 'newsreader', 'newsreader-italic', 'ebgaramond', 'ebgaramond-italic', 'atkinson', 'atkinson-italic'].map((f) => `fonts/${f}.woff2`)];

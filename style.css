@@ -46,9 +46,12 @@ button:active>.cv{transform:scale(.98)}
 .chrome #bBack,#bBack:focus-visible{opacity:1;pointer-events:auto}
 #reader>#rReturn{bottom:calc(66px + var(--sb));left:0;right:0;margin:auto;width:fit-content;height:46px;padding:0 20px;border-radius:99px;background:var(--ri);color:var(--rb);font-weight:500;font-size:15px}
 
+/* Na app Android as barras do sistema escondem-se a ler */
+.native #reader{--st:0px;--sb:0px}
+
 /* Painéis */
 #veil{position:fixed;inset:0}
-#sheet{position:fixed;left:10px;right:10px;bottom:calc(10px + var(--sb));max-width:460px;max-height:72vh;overflow:auto;overscroll-behavior:contain;margin:0 auto;background:var(--sheet);color:var(--ink);border-radius:32px;padding:28px;box-shadow:0 0 0 1px var(--line),0 10px 50px rgba(0,0,0,.18);animation:up .2s cubic-bezier(.2,.7,.3,1)}
+#sheet{position:fixed;left:10px;right:10px;bottom:calc(10px + var(--sb) + var(--kb,0px));max-width:460px;max-height:min(72vh,calc(96vh - var(--kb,0px)));overflow:auto;overscroll-behavior:contain;margin:0 auto;background:var(--sheet);color:var(--ink);border-radius:32px;padding:28px;box-shadow:0 0 0 1px var(--line),0 10px 50px rgba(0,0,0,.18);animation:up .2s cubic-bezier(.2,.7,.3,1)}
 @keyframes up{from{transform:translateY(24px);opacity:0}}
 #sheet h3{font-weight:500;font-size:17px;margin-bottom:14px}#sheet p{color:var(--mute)}
 .set{display:grid;gap:28px}
