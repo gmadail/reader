@@ -100,7 +100,7 @@ async function importFiles(files) {
       toast(`A juntar ${f.name}`, 0);
       const id = await idOf(f); const have = books.find((b) => b.id === id); if (have) { last = have; ok++; continue; }
       const e = await openEpub(f), counts = await e.counts((p) => toast(`A juntar ${f.name}, ${Math.round(p * 100)}%`, 0));
-      const b = { id, title: e.title || f.name.replace(/\.epub$/i, ''), author: e.author, cover: await smallCover(await e.cover().catch(() => null)), counts, toc: await e.toc().catch(() => []), added: Date.now(), opened: 0, pct: 0, pos: null };
+      const b = { id, title: e.title || f.name.replace(/\.epub$/i, ''), author: e.author, cover: await smallCover(await e.cover().catch(() => null)), counts, toc: await e.toc().then(e.locate).catch(() => []), added: Date.now(), opened: 0, pct: 0, pos: null };
       e.close(); await addBook(b, f); books.push(b); last = b; ok++;
     } catch (err) { console.warn(err); bad.push(`${f.name} ${err?.name === 'QuotaExceededError' ? 'não cabe no espaço livre' : why[err?.message] || 'não abriu'}`); }
   }
@@ -157,11 +157,11 @@ async function restore(file) {
 let state = null, saveT, lock;
 const reader = new Reader($('#pages'), (s) => {
   state = s; $('#rPage').textContent = `${s.page} de ${reader.pageCount}`;
-  const c = chapterAt(s.at, s.off); $('#rTitle span').textContent = c?.label || current.title;
+  const c = chapterAt(s.at, s.last); $('#rTitle span').textContent = c?.label || current.title;
   Object.assign(current, { pos: { at: s.at, off: s.off, page: s.page }, pct: s.pct, opened: Date.now() });
   clearTimeout(saveT); saveT = setTimeout(() => current && saveBook(current), 400);
 });
-const chapterAt = (at) => current.toc.filter((c) => c.at <= at && (c.at < at || !c.id || c.depth === 0)).at(-1);
+const chapterAt = (at, off) => current.toc.filter((c) => c.at < at || (c.at === at && c.off <= off)).at(-1);
 function paint() { const t = THEMES[lookNow().theme], r = $('#reader').style; r.setProperty('--rb', t.bg); r.setProperty('--ri', t.ink); r.setProperty('--rm', t.mute); }
 const awake = async () => { try { if (current && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch {} };
 async function openBook(b) {
@@ -170,7 +170,10 @@ async function openBook(b) {
     paint(); $('#rTitle span').textContent = b.title; $('#rPage').textContent = ''; $('#reader').hidden = false; $('#library').inert = true;
     history[history.state?.sheet ? 'replaceState' : 'pushState']({ reading: 1 }, '');
     epub = await openEpub(await getFile(b.id)); if (current !== b) return epub.close();
-    native?.reading(true); await reader.open(epub, b.counts, lookNow(), b.pos); awake();
+    native?.reading(true);
+    if (b.toc.some((c) => c.off == null)) await epub.locate(b.toc); // livros juntos antes de isto existir
+    if (current !== b) return epub.close();
+    await reader.open(epub, b.counts, lookNow(), b.pos); awake();
   } catch (e) { console.warn(e); toast('Este livro não abriu.'); if (current) exitBook(); }
 }
 function leave() {
@@ -195,14 +198,14 @@ function settings() {
   sheet('Ajustes de leitura'); draw();
 }
 function chapters() {
-  const now = chapterAt(state.at);
-  sheet('Capítulos', el('h3', {}, current.title), ...(current.toc.length ? current.toc.map((c) => { const n = item(c.label, () => jumpFrom(() => reader.goId(c.at, c.id)), String(Math.floor(reader.before[c.at] / PAGE) + 1), c === now); n.style.paddingLeft = Math.min(3, c.depth) * 18 + 'px'; return n; }) : [el('p', {}, 'Este livro não traz lista de capítulos.')]));
+  const now = chapterAt(state.at, state.last);
+  sheet('Capítulos', el('h3', {}, current.title), ...(current.toc.length ? current.toc.map((c) => { const n = item(c.label, () => jumpFrom(() => reader.goId(c.at, c.id, reader.pageNumber(c.at, c.off))), String(reader.pageNumber(c.at, c.off)), c === now); n.style.paddingLeft = Math.min(3, c.depth) * 18 + 'px'; return n; }) : [el('p', {}, 'Este livro não traz lista de capítulos.')]));
   $('#sheet [aria-current=true]')?.scrollIntoView({ block: 'center' });
 }
 function pages() {
   const max = reader.pageCount, num = el('input', { type: 'text', inputMode: 'numeric', maxLength: 6, 'aria-label': 'Número da página' }), r = el('input', { type: 'range', min: 1, max, step: 1, 'aria-label': 'Escolher página' }), where = el('div', { className: 'where' });
   const fit = (n) => Math.max(1, Math.min(max, parseInt(n) || state.page));
-  const sync = (n, from) => { if (from !== num) num.value = n; if (from !== r) r.value = n; r.style.setProperty('--v', (max > 1 ? (r.value - 1) / (max - 1) : 1) * 100 + '%'); where.textContent = chapterAt(reader.place(fit(n)).at)?.label || '\u00a0'; };
+  const sync = (n, from) => { if (from !== num) num.value = n; if (from !== r) r.value = n; r.style.setProperty('--v', (max > 1 ? (r.value - 1) / (max - 1) : 1) * 100 + '%'); const p = reader.place(fit(n)); where.textContent = chapterAt(p.at, p.off + PAGE - 1)?.label || '\u00a0'; };
   const go = () => { const n = fit(num.value); jumpFrom(() => reader.goPage(n)); };
   num.oninput = () => sync(fit(num.value), num); r.oninput = () => sync(+r.value, r); num.onfocus = () => num.select(); num.onkeydown = (e) => { if (e.key === 'Enter') go(); };
   sync(state.page); sheet('Ir para uma página', el('div', { className: 'jump' }, num, `de ${max}`), where, r, el('button', { className: 'go', on: go }, 'Ir para a página'));

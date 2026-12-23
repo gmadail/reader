@@ -85,6 +85,23 @@ export async function openEpub(blob) {
       });
       return out;
     },
+    // em que letra do ficheiro começa cada capítulo (há livros com vários capítulos no mesmo ficheiro)
+    async locate(toc) {
+      for (const at of new Set(toc.map((c) => c.at))) {
+        const here = toc.filter((c) => c.at === at); here.forEach((c) => { c.off = 0; });
+        if (!here.some((c) => c.id)) continue;
+        const d = parse(await zip.text(spine[at])), nodes = textNodes(d.body), ids = new Map();
+        for (const n of d.querySelectorAll('[id],a[name]')) for (const k of [n.id, n.getAttribute('name')]) if (k && !ids.has(k)) ids.set(k, n);
+        let sum = 0; const starts = nodes.map((n) => (sum += n.length) - n.length);
+        for (const c of here) {
+          const a = ids.get(c.id); if (!a) continue;
+          let lo = 0, hi = nodes.length; // primeiro texto dentro ou depois da marca
+          while (lo < hi) { const m = (lo + hi) >> 1; a.compareDocumentPosition(nodes[m]) & Node.DOCUMENT_POSITION_FOLLOWING ? hi = m : lo = m + 1; }
+          c.off = lo < nodes.length ? starts[lo] : sum;
+        }
+      }
+      return toc;
+    },
     // prepara um capítulo: estilos e imagens passam a vir de dentro do ficheiro
     async section(i) {
       const path = spine[i], d = parse(await zip.text(path)), styles = [];

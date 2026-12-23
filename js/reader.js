@@ -115,7 +115,7 @@ export class Reader {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => { for (const j of [c.i + 1, c.i - 1]) if (this.book && this.cur === c && j >= 0 && j < this.book.spine.length) this.view(j); }, 250);
     this.off = c.offsetAt(c.page);
-    this.on({ at: c.i, off: this.off, page: this.num = this.number(), pct: this.percent(), end: this.isEnd() });
+    this.on({ at: c.i, off: this.off, last: Math.max(this.off, c.offsetAt(c.page + 1) - 1), page: this.num = this.number(), pct: this.percent(), end: this.isEnd() });
   }
   isEnd() { return this.cur.i === this.book.spine.length - 1 && this.cur.page === this.cur.pages - 1; }
   number() {
@@ -127,7 +127,8 @@ export class Reader {
   percent() { return this.isEnd() ? 100 : Math.min(99, Math.floor((this.before[this.cur.i] + this.off) / this.total * 100)); }
   place(n) { const c = Math.min(this.total - 1, (n - 1) * PAGE); let i = 0; while (i < this.before.length - 1 && this.before[i + 1] <= c) i++; return { at: i, off: c - this.before[i] }; }
   goPage(n) { n = Math.max(1, Math.min(this.pageCount, n | 0)); const p = this.place(n); return this.queue(async () => { this.want = n; await this.set(p.at, (v) => v.pageOf(p.off)); this.want = 0; }); }
-  goId(i, id) { return this.to(i, (v) => v.pageOfId(id)); }
+  pageNumber(i, off) { return Math.min(this.pageCount, Math.floor((this.before[i] + off) / PAGE) + 1); }
+  goId(i, id, n = 0) { return this.queue(async () => { this.want = n; await this.set(i, (v) => v.pageOfId(id)); this.want = 0; }); }
   relook(look) {
     this.look = look;
     return this.queue(async () => {
