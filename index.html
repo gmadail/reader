@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Livros</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C0C0C" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Livros">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="library">
+  <header>
+    <h1>Livros</h1>
+    <div class="tools">
+      <button id="bSearch" aria-label="Procurar"></button><button id="bView"></button><button id="bAdd" aria-label="Juntar livros"></button><button id="bMore" aria-label="Mais opções"></button>
+    </div>
+    <input id="q" type="search" placeholder="Título ou autor" aria-label="Procurar livros" autocomplete="off" hidden>
+  </header>
+  <main id="shelf"></main>
+</div>
+<div id="reader" hidden>
+  <div id="pages"></div>
+  <div id="touch"></div>
+  <button id="bBack" aria-label="Voltar aos livros"></button>
+  <button id="rTitle" aria-label="Capítulos"><span></span></button>
+  <button id="rPage" aria-label="Ir para uma página"></button>
+  <button id="rReturn" hidden></button>
+</div>
+<div id="veil" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" tabindex="-1" hidden></div>
+<div id="toast" role="status"></div>
+<input id="fBooks" type="file" accept=".epub,application/epub+zip" multiple hidden>
+<input id="fBackup" type="file" accept=".zip,application/zip" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
